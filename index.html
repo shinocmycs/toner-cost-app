@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#111827" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="トナーコスト" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <title>トナー消費量・ランニングコスト計算</title>
+  <style>
+    :root{
+      --bg:#f3f4f6; --card:#fff; --text:#111827; --muted:#6b7280; --line:#e5e7eb;
+      --primary:#111827; --accent:#2563eb; --danger:#b91c1c;
+      --c:#06b6d4; --m:#ec4899; --y:#eab308; --k:#111827;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0;background:var(--bg);color:var(--text);
+      font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans JP",sans-serif;
+      padding-bottom:calc(28px + env(safe-area-inset-bottom));
+    }
+    .wrap{max-width:760px;margin:0 auto;padding:18px 14px 36px}
+    h1{font-size:22px;line-height:1.35;margin:6px 0 4px}
+    .lead{margin:0 0 16px;color:var(--muted);font-size:14px;line-height:1.6}
+    .card{
+      background:var(--card);border:1px solid var(--line);border-radius:18px;
+      padding:16px;margin:12px 0;box-shadow:0 3px 14px rgba(0,0,0,.04)
+    }
+    .card h2{font-size:17px;margin:0 0 12px}
+    .camera{
+      display:block;width:100%;border:0;border-radius:14px;padding:15px 16px;
+      background:var(--primary);color:#fff;font-weight:700;font-size:16px;text-align:center;
+      cursor:pointer
+    }
+    input[type=file]{display:none}
+    .preview{
+      display:none;width:100%;max-height:440px;object-fit:contain;background:#e5e7eb;
+      border-radius:14px;margin-top:12px
+    }
+    .hint{font-size:12px;color:var(--muted);line-height:1.55;margin-top:10px}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    @media(min-width:620px){.grid.cols4{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    label.field{
+      display:block;border:1px solid var(--line);border-radius:13px;padding:10px 11px;background:#fafafa
+    }
+    .field span{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+    .field input{
+      width:100%;border:0;background:transparent;font-size:18px;font-weight:700;
+      color:var(--text);outline:none
+    }
+    .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .switch{display:flex;align-items:center;gap:9px;font-size:14px}
+    .switch input{width:20px;height:20px}
+    .btn{
+      width:100%;border:0;border-radius:14px;padding:14px 16px;font-size:16px;font-weight:700;
+      background:var(--accent);color:white;cursor:pointer;margin-top:12px
+    }
+    .btn:disabled{opacity:.45;cursor:not-allowed}
+    .result-total{
+      padding:14px;border-radius:14px;background:#f9fafb;border:1px solid var(--line);
+      text-align:center;margin-bottom:12px
+    }
+    .result-total .small{font-size:13px;color:var(--muted)}
+    .result-total .yen{font-size:34px;font-weight:800;letter-spacing:-1px}
+    .result-list{display:grid;gap:9px}
+    .res{
+      display:grid;grid-template-columns:48px 1fr auto;align-items:center;gap:10px;
+      padding:10px 11px;border:1px solid var(--line);border-radius:13px
+    }
+    .badge{
+      width:36px;height:36px;border-radius:10px;display:grid;place-items:center;
+      font-weight:800;color:#fff
+    }
+    .badge.c{background:var(--c)} .badge.m{background:var(--m)}
+    .badge.y{background:var(--y);color:#111827} .badge.k{background:var(--k)}
+    .bar{height:9px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin-top:5px}
+    .fill{height:100%;width:0;background:#6b7280;border-radius:999px}
+    .res strong{font-size:15px}.res .sub{font-size:12px;color:var(--muted)}
+    .cost{text-align:right;font-weight:800}
+    .empty{text-align:center;color:var(--muted);padding:16px 0}
+    .note{
+      font-size:12px;line-height:1.6;color:#4b5563;background:#fffbeb;border:1px solid #fde68a;
+      padding:11px 12px;border-radius:12px;margin-top:12px
+    }
+    .formula{font-size:12px;color:var(--muted);line-height:1.6}
+    .footer{font-size:11px;color:var(--muted);text-align:center;margin-top:16px}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <h1>トナー消費量・ランニングコスト計算</h1>
+    <p class="lead">印刷物を撮影すると、画像からCMYKの平均印字率を推定し、1枚あたりのトナーコストを概算します。</p>
+
+    <section class="card">
+      <h2>1. 写真を撮影 / 選択</h2>
+      <label class="camera" for="photo">📷 写真を撮る・選択する</label>
+      <input id="photo" type="file" accept="image/*" capture="environment" />
+      <img id="preview" class="preview" alt="選択した画像のプレビュー" />
+      <div class="hint">できるだけ用紙全体が画面いっぱいになるよう、真上から明るい場所で撮影してください。影・机・手などが写ると誤差が増えます。</div>
+    </section>
+
+    <section class="card">
+      <h2>2. 単価・基準印字率</h2>
+      <div class="grid cols4">
+        <label class="field"><span>黒 K（円）</span><input id="rateK" type="number" inputmode="decimal" step="0.1" min="0" value="2.1"></label>
+        <label class="field"><span>シアン C（円）</span><input id="rateC" type="number" inputmode="decimal" step="0.1" min="0" value="1.0"></label>
+        <label class="field"><span>マゼンタ M（円）</span><input id="rateM" type="number" inputmode="decimal" step="0.1" min="0" value="1.0"></label>
+        <label class="field"><span>イエロー Y（円）</span><input id="rateY" type="number" inputmode="decimal" step="0.1" min="0" value="1.0"></label>
+      </div>
+      <div class="grid" style="margin-top:10px">
+        <label class="field"><span>上記単価の基準印字率（%）</span><input id="baseCoverage" type="number" inputmode="decimal" step="0.1" min="0.1" max="100" value="5"></label>
+        <label class="field"><span>部数（参考合計用）</span><input id="copies" type="number" inputmode="numeric" step="1" min="1" value="1"></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label class="switch"><input id="whiteBalance" type="checkbox" checked> 写真の白色を自動補正</label>
+      </div>
+      <button id="analyze" class="btn" disabled>この写真を分析する</button>
+      <p class="formula">計算式：各色コスト ＝ 各色単価 ×（推定印字率 ÷ 基準印字率）。初期値は「K=2.1円、C/M/Y=各1.0円、基準5%」です。</p>
+    </section>
+
+    <section class="card">
+      <h2>3. 推定結果</h2>
+      <div id="empty" class="empty">写真を選択して「分析する」を押してください。</div>
+      <div id="results" style="display:none">
+        <div class="result-total">
+          <div class="small">推定ランニングコスト / 1枚</div>
+          <div id="totalCost" class="yen">0.00円</div>
+          <div id="copiesCost" class="small"></div>
+        </div>
+        <div class="result-list">
+          <div class="res"><div class="badge k">K</div><div><strong>黒</strong><div class="bar"><div id="barK" class="fill"></div></div><div id="covK" class="sub"></div></div><div id="costK" class="cost"></div></div>
+          <div class="res"><div class="badge c">C</div><div><strong>シアン</strong><div class="bar"><div id="barC" class="fill"></div></div><div id="covC" class="sub"></div></div><div id="costC" class="cost"></div></div>
+          <div class="res"><div class="badge m">M</div><div><strong>マゼンタ</strong><div class="bar"><div id="barM" class="fill"></div></div><div id="covM" class="sub"></div></div><div id="costM" class="cost"></div></div>
+          <div class="res"><div class="badge y">Y</div><div><strong>イエロー</strong><div class="bar"><div id="barY" class="fill"></div></div><div id="covY" class="sub"></div></div><div id="costY" class="cost"></div></div>
+        </div>
+        <div class="note">これは写真の画素から推定する概算値です。実際のトナー使用量は、複合機の色変換・濃度補正・用紙・画質設定・機種ごとの画像処理などで変動します。契約請求額そのものを保証するものではありません。</div>
+      </div>
+    </section>
+
+    <canvas id="canvas" hidden></canvas>
+    <div class="footer">設定値はこの端末のブラウザ内に保存されます。</div>
+  </main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const photo = $('photo'), preview = $('preview'), analyzeBtn = $('analyze'), canvas = $('canvas');
+  const fields = ['rateK','rateC','rateM','rateY','baseCoverage','copies','whiteBalance'];
+  let image = null;
+
+  function loadSettings(){
+    try{
+      const s = JSON.parse(localStorage.getItem('tonerSettings') || '{}');
+      fields.forEach(id => {
+        if(!(id in s)) return;
+        const el = $(id);
+        if(el.type === 'checkbox') el.checked = !!s[id];
+        else el.value = s[id];
+      });
+    }catch(e){}
+  }
+  function saveSettings(){
+    const s = {};
+    fields.forEach(id => {
+      const el = $(id);
+      s[id] = el.type === 'checkbox' ? el.checked : el.value;
+    });
+    localStorage.setItem('tonerSettings', JSON.stringify(s));
+  }
+  fields.forEach(id => $(id).addEventListener('change', saveSettings));
+  loadSettings();
+
+  photo.addEventListener('change', e => {
+    const file = e.target.files && e.target.files[0];
+    if(!file) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      image = img;
+      preview.src = url;
+      preview.style.display = 'block';
+      analyzeBtn.disabled = false;
+    };
+    img.onerror = () => alert('画像を読み込めませんでした。別の写真でお試しください。');
+    img.src = url;
+  });
+
+  function percentile(arr, p){
+    arr.sort((a,b)=>a-b);
+    return arr[Math.min(arr.length-1, Math.floor((arr.length-1)*p))];
+  }
+
+  function estimateWhite(data){
+    // 明るい画素だけをサンプリングし、紙の白を推定
+    const samples = [];
+    for(let i=0;i<data.length;i+=16){
+      const r=data[i], g=data[i+1], b=data[i+2];
+      const lum=.2126*r+.7152*g+.0722*b;
+      samples.push([lum,r,g,b]);
+    }
+    samples.sort((a,b)=>b[0]-a[0]);
+    const n = Math.max(20, Math.floor(samples.length*0.05));
+    let r=0,g=0,b=0;
+    for(let i=0;i<n;i++){ r+=samples[i][1]; g+=samples[i][2]; b+=samples[i][3]; }
+    return [Math.max(180,r/n), Math.max(180,g/n), Math.max(180,b/n)];
+  }
+
+  function analyzeImage(){
+    if(!image) return;
+    saveSettings();
+    analyzeBtn.disabled = true;
+    analyzeBtn.textContent = '分析中…';
+
+    setTimeout(() => {
+      const maxDim = 1200;
+      const scale = Math.min(1, maxDim / Math.max(image.naturalWidth, image.naturalHeight));
+      const w = Math.max(1, Math.round(image.naturalWidth*scale));
+      const h = Math.max(1, Math.round(image.naturalHeight*scale));
+      canvas.width=w; canvas.height=h;
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      ctx.drawImage(image,0,0,w,h);
+      const imgData=ctx.getImageData(0,0,w,h);
+      const d=imgData.data;
+
+      let wr=255,wg=255,wb=255;
+      if($('whiteBalance').checked) [wr,wg,wb]=estimateWhite(d);
+
+      let sumC=0,sumM=0,sumY=0,sumK=0,count=0;
+      const step = 4; // all pixels
+      for(let i=0;i<d.length;i+=step){
+        let r=d[i],g=d[i+1],b=d[i+2];
+        if($('whiteBalance').checked){
+          r=Math.min(255,r*255/wr);
+          g=Math.min(255,g*255/wg);
+          b=Math.min(255,b*255/wb);
+        }
+        r/=255; g/=255; b/=255;
+
+        let c1=1-r, m1=1-g, y1=1-b;
+        let k=Math.min(c1,m1,y1);
+        let c=0,m=0,y=0;
+        if(k < .999){
+          c=(c1-k)/(1-k);
+          m=(m1-k)/(1-k);
+          y=(y1-k)/(1-k);
+        }
+        // 微小な撮影ノイズや紙色をトナー扱いしにくくする
+        const cutoff=.015;
+        if(k<cutoff) k=0;
+        if(c<cutoff) c=0;
+        if(m<cutoff) m=0;
+        if(y<cutoff) y=0;
+
+        sumC+=c; sumM+=m; sumY+=y; sumK+=k; count++;
+      }
+
+      const cov = {
+        K:100*sumK/count, C:100*sumC/count, M:100*sumM/count, Y:100*sumY/count
+      };
+      const base=Math.max(.1,parseFloat($('baseCoverage').value)||5);
+      const rates={
+        K:Math.max(0,parseFloat($('rateK').value)||0),
+        C:Math.max(0,parseFloat($('rateC').value)||0),
+        M:Math.max(0,parseFloat($('rateM').value)||0),
+        Y:Math.max(0,parseFloat($('rateY').value)||0)
+      };
+      const costs={};
+      ['K','C','M','Y'].forEach(ch => costs[ch]=rates[ch]*(cov[ch]/base));
+      const total=costs.K+costs.C+costs.M+costs.Y;
+      const copies=Math.max(1,parseInt($('copies').value)||1);
+
+      ['K','C','M','Y'].forEach(ch=>{
+        $('cov'+ch).textContent = `推定印字率 ${cov[ch].toFixed(2)}%`;
+        $('cost'+ch).textContent = `${costs[ch].toFixed(2)}円`;
+        $('bar'+ch).style.width = Math.min(100,cov[ch])+'%';
+      });
+      $('totalCost').textContent = total.toFixed(2)+'円';
+      $('copiesCost').textContent = copies>1 ? `${copies.toLocaleString()}枚なら 約 ${(total*copies).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}円` : '';
+      $('empty').style.display='none';
+      $('results').style.display='block';
+
+      analyzeBtn.disabled=false;
+      analyzeBtn.textContent='この写真を分析する';
+    }, 30);
+  }
+
+  analyzeBtn.addEventListener('click', analyzeImage);
+
+  if('serviceWorker' in navigator){
+    window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+  }
+})();
+</script>
+</body>
+</html>
